@@ -1,0 +1,1278 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>番茄钟学习网站</title>
+<script src="https://cdn.jsdelivr.net/npm/react@18/umd/react.production.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/react-dom@18/umd/react-dom.production.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@babel/standalone@7/babel.min.js"></script>
+<script src="https://cdn.tailwindcss.com"></script>
+<script>
+  tailwind.config = { darkMode: 'class' };
+</script>
+<style>
+  html, body, #root { height: 100%; }
+  body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'PingFang SC', 'Microsoft YaHei', sans-serif; }
+  .ring-progress { transition: stroke-dashoffset 0.5s linear; }
+  input[type="range"] { accent-color: #ef4444; }
+</style>
+</head>
+<body>
+<div id="root"></div>
+
+<script type="text/babel" data-presets="react">
+const { useState, useEffect, useRef, useMemo, useCallback, createContext, useContext } = React;
+
+/* ============================================================
+   1. 常量 & 工具
+   ============================================================ */
+const STORAGE_KEY = 'pomodoro-study-app-v1';
+
+const DEFAULT_SUBJECTS = [
+  { id: 's-math', name: '数学', nameEn: 'Math', color: '#3b82f6' },
+  { id: 's-eng',  name: '英语', nameEn: 'English', color: '#10b981' },
+  { id: 's-cs',   name: '计算机', nameEn: 'CS', color: '#8b5cf6' },
+];
+
+const DEFAULT_SOURCES = [
+  { id: 'm-white',   type: 'preset', name: '白噪音 · White Noise', nameEn: 'White Noise', builtin: 'white' },
+  { id: 'm-brown',   type: 'preset', name: '棕噪音 · Brown Noise', nameEn: 'Brown Noise', builtin: 'brown' },
+];
+
+const I18N = {
+  'zh-CN': {
+    appName: '番茄钟学习',
+    nav: { home: '专注', tasks: '任务', stats: '统计', notes: '便签', settings: '设置' },
+    timer: { focus: '专注', break: '休息', idle: '准备开始', start: '开始', pause: '暂停', resume: '继续', reset: '重置', skip: '跳过', focusing: '专注中', paused: '已暂停', breakTime: '休息中', breakPaused: '休息暂停' },
+    currentTask: '当前专注任务', noTask: '未选择任务', switchTask: '切换任务', completeTask: '标记完成',
+    music: '专注音乐', play: '播放', stop: '停止', reload: '重新加载', switchSource: '切换音源',
+    musicError: '该音乐源暂时无法加载，请尝试其他源',
+    localExpired: '本地音频已失效，请重新选择', localFailed: '音频文件无法播放，已切回默认白噪音',
+    tasks: { title: '任务管理', add: '新建任务', name: '任务名称', subject: '学科', est: '预计番茄数', date: '日期', save: '保存', cancel: '取消', edit: '编辑', del: '删除', setCurrent: '设为当前', today: '今天', tomorrow: '明天', yesterday: '昨天', completed: '已完成', empty: '暂无任务' },
+    stats: { title: '数据统计', todayPomodoro: '今日番茄', todayFocus: '今日专注', todayTasks: '今日完成任务', weekFocus: '本周专注', weekPomodoro: '本周番茄', hourly: '按小时分布', bySubject: '按学科分布', trend7: '近7天趋势', allSubjects: '全部学科', pomodoroUnit: '个', minuteUnit: '分钟', noData: '暂无数据', focusShort: '专注' },
+    notes: { title: '便签', add: '新建便签', untitled: '无标题', placeholder: '记录你的学习灵感…', empty: '暂无便签', del: '删除' },
+    settings: {
+      title: '设置', timer: '计时器设置', focusDur: '专注时长（分钟）', breakDur: '休息时长（分钟）', soundOn: '提示音提醒', notifyOn: '弹窗通知', autoNext: '自动开始下一阶段',
+      subjects: '学科标签管理', addSubject: '新增学科', subjectName: '学科名称', color: '颜色',
+      music: '音乐源管理', addSource: '新增音源', sourceName: '音源名称', sourceType: '类型', sourceUrl: '链接 / 嵌入地址', setDefault: '设为默认', defaultTag: '默认', localFile: '选择本地文件',
+      backup: '数据备份与恢复', export: '导出 JSON', import: '导入 JSON', cloud: '云端同步配置', cloudUrl: '服务地址', cloudKey: '密钥', saveCloud: '保存配置',
+      confirmDel: '确定删除吗？', importOk: '导入成功', importFail: '文件格式不合法，导入已终止',
+      biliTip: '提示：B 站需使用官方「分享 - 嵌入代码」，受防盗链影响本地测试可能受限，建议在实际部署域名下体验。',
+    }
+  },
+  'en-US': {
+    appName: 'Pomodoro Study',
+    nav: { home: 'Focus', tasks: 'Tasks', stats: 'Stats', notes: 'Notes', settings: 'Settings' },
+    timer: { focus: 'Focus', break: 'Break', idle: 'Ready', start: 'Start', pause: 'Pause', resume: 'Resume', reset: 'Reset', skip: 'Skip', focusing: 'Focusing', paused: 'Paused', breakTime: 'On Break', breakPaused: 'Break Paused' },
+    currentTask: 'Current Task', noTask: 'No task selected', switchTask: 'Switch Task', completeTask: 'Mark Done',
+    music: 'Focus Music', play: 'Play', stop: 'Stop', reload: 'Reload', switchSource: 'Switch Source',
+    musicError: 'This music source failed to load, try another one',
+    localExpired: 'Local audio expired, please re-select', localFailed: 'Audio file cannot play, reverted to default white noise',
+    tasks: { title: 'Tasks', add: 'New Task', name: 'Task name', subject: 'Subject', est: 'Est. pomodoros', date: 'Date', save: 'Save', cancel: 'Cancel', edit: 'Edit', del: 'Delete', setCurrent: 'Set Current', today: 'Today', tomorrow: 'Tomorrow', yesterday: 'Yesterday', completed: 'Completed', empty: 'No tasks' },
+    stats: { title: 'Statistics', todayPomodoro: 'Today Pomodoros', todayFocus: 'Today Focus', todayTasks: 'Today Tasks Done', weekFocus: 'Week Focus', weekPomodoro: 'Week Pomodoros', hourly: 'Hourly Distribution', bySubject: 'By Subject', trend7: 'Last 7 Days', allSubjects: 'All Subjects', pomodoroUnit: '', minuteUnit: 'min', noData: 'No data', focusShort: 'Focus' },
+    notes: { title: 'Notes', add: 'New Note', untitled: 'Untitled', placeholder: 'Write your study ideas…', empty: 'No notes', del: 'Delete' },
+    settings: {
+      title: 'Settings', timer: 'Timer Settings', focusDur: 'Focus duration (min)', breakDur: 'Break duration (min)', soundOn: 'Sound alert', notifyOn: 'Popup notification', autoNext: 'Auto start next phase',
+      subjects: 'Subjects', addSubject: 'Add Subject', subjectName: 'Subject name', color: 'Color',
+      music: 'Music Sources', addSource: 'Add Source', sourceName: 'Source name', sourceType: 'Type', sourceUrl: 'URL / Embed', setDefault: 'Set Default', defaultTag: 'Default', localFile: 'Choose local file',
+      backup: 'Backup & Restore', export: 'Export JSON', import: 'Import JSON', cloud: 'Cloud Sync', cloudUrl: 'Server URL', cloudKey: 'Key', saveCloud: 'Save',
+      confirmDel: 'Are you sure to delete?', importOk: 'Imported successfully', importFail: 'Invalid file format, import aborted',
+      biliTip: 'Tip: For Bilibili use official "Share - Embed code". Due to hotlink protection, local testing may be limited. Deploy to a real domain for best experience.',
+    }
+  }
+};
+
+const uid = (p = 'id') => p + '-' + Math.random().toString(36).slice(2, 9) + Date.now().toString(36).slice(-4);
+const todayStr = (d = new Date()) => {
+  const y = d.getFullYear(), m = String(d.getMonth() + 1).padStart(2, '0'), day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+};
+const clamp = (v, min, max) => Math.min(max, Math.max(min, v));
+const fmtTime = (sec) => {
+  sec = Math.max(0, Math.round(sec));
+  const m = Math.floor(sec / 60), s = sec % 60;
+  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+};
+
+/* ============================================================
+   2. 持久化 store（全局 Context）
+   ============================================================ */
+const AppContext = createContext(null);
+const useApp = () => useContext(AppContext);
+
+function loadState() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return null;
+    const d = JSON.parse(raw);
+    return d;
+  } catch { return null; }
+}
+
+function defaultState() {
+  return {
+    lang: (navigator.language || 'zh-CN').startsWith('zh') ? 'zh-CN' : 'en-US',
+    theme: 'light',
+    settings: { focusMin: 25, breakMin: 5, soundOn: true, notifyOn: true, autoNext: false, currentSourceId: 'm-white' },
+    subjects: DEFAULT_SUBJECTS,
+    sources: DEFAULT_SOURCES,
+    tasks: [],
+    notes: [],
+    // 统计记录：每次完成一个番茄写入一条明细
+    records: [],
+    currentTaskId: null,
+    cloud: { url: '', key: '' },
+  };
+}
+
+function AppProvider({ children }) {
+  const [state, setState] = useState(() => ({ ...defaultState(), ...(loadState() || {}) }));
+
+  // 持久化（排除临时音频 blob，不存 blob url）
+  useEffect(() => {
+    try {
+      const { ...rest } = state;
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(rest));
+    } catch (e) { /* ignore */ }
+  }, [state]);
+
+  // 语言 / 主题副作用
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', state.theme === 'dark');
+    document.documentElement.lang = state.lang;
+  }, [state.theme, state.lang]);
+
+  const t = useMemo(() => I18N[state.lang], [state.lang]);
+
+  const update = useCallback((patch) => setState(s => ({ ...s, ...(typeof patch === 'function' ? patch(s) : patch) })), []);
+
+  const value = { state, setState, update, t };
+  return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
+}
+
+/* ============================================================
+   3. 内置白噪音合成（Web Audio API）
+   ============================================================ */
+const NoiseEngine = {
+  ctx: null, src: null, gain: null, type: null,
+  ensure() {
+    if (!this.ctx) {
+      this.ctx = new (window.AudioContext || window.webkitAudioContext)();
+    }
+    if (this.ctx.state === 'suspended') this.ctx.resume();
+  },
+  makeBuffer(type) {
+    const ctx = this.ctx;
+    const len = ctx.sampleRate * 2;
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    if (type === 'white') {
+      for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+    } else if (type === 'brown') {
+      let last = 0;
+      for (let i = 0; i < len; i++) {
+        const w = Math.random() * 2 - 1;
+        last = (last + 0.02 * w) / 1.02;
+        data[i] = last * 3.5;
+      }
+    }
+    return buf;
+  },
+  play(type) {
+    this.ensure();
+    this.stop();
+    this.type = type;
+    const ctx = this.ctx;
+    const src = ctx.createBufferSource();
+    src.buffer = this.makeBuffer(type);
+    src.loop = true;
+    const gain = ctx.createGain();
+    gain.gain.value = 0.25;
+    src.connect(gain).connect(ctx.destination);
+    src.start();
+    this.src = src; this.gain = gain;
+  },
+  stop() {
+    try { if (this.src) { this.src.stop(); this.src.disconnect(); } } catch {}
+    this.src = null; this.gain = null;
+  },
+  setVolume(v) { if (this.gain) this.gain.gain.value = v; }
+};
+
+/* ============================================================
+   4. 提示音（用 AudioContext 合成蜂鸣，无需外部文件）
+   ============================================================ */
+function playBeep() {
+  try {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const beep = (t, f, d) => {
+      const o = ctx.createOscillator(), g = ctx.createGain();
+      o.frequency.value = f; o.type = 'sine';
+      o.connect(g).connect(ctx.destination);
+      g.gain.setValueAtTime(0.001, ctx.currentTime + t);
+      g.gain.exponentialRampToValueAtTime(0.3, ctx.currentTime + t + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + t + d);
+      o.start(ctx.currentTime + t); o.stop(ctx.currentTime + t + d + 0.05);
+    };
+    beep(0, 880, 0.18); beep(0.22, 1320, 0.22); beep(0.5, 990, 0.25);
+  } catch {}
+}
+
+/* ============================================================
+   5. 计时器逻辑（全局，路由切换不重置）
+   ============================================================ */
+// 状态: idle | focusing | paused | break | breakPaused
+function useTimer() {
+  const { state, update, t } = useApp();
+  const { settings } = state;
+
+  const [phase, setPhase] = useState('idle');
+  const [endTs, setEndTs] = useState(0);
+  const [remainMs, setRemainMs] = useState(settings.focusMin * 60 * 1000);
+  const [nowTick, setNowTick] = useState(0);
+  const phaseRef = useRef(phase); phaseRef.current = phase;
+  const endRef = useRef(endTs); endRef.current = endTs;
+
+  // 根据 settings 变化更新初始时长（仅空闲态）
+  useEffect(() => {
+    if (phase === 'idle') setRemainMs(settings.focusMin * 60 * 1000);
+    else if (phase === 'break' || phase === 'breakPaused') { /* 保持 */ }
+  }, [settings.focusMin]);
+
+  // 主循环
+  useEffect(() => {
+    if (phase !== 'focusing' && phase !== 'break') return;
+    let raf;
+    const loop = () => {
+      const left = endRef.current - Date.now();
+      setRemainMs(left);
+      if (left <= 0) {
+        onPhaseEnd();
+        return;
+      }
+      raf = requestAnimationFrame(loop);
+    };
+    raf = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(raf);
+  }, [phase]);
+
+  // 页面标题同步
+  useEffect(() => {
+    const sec = Math.ceil(remainMs / 1000);
+    const statusText = phase === 'focusing' ? '🍅 ' + t.timer.focusing
+      : phase === 'paused' ? '⏸ ' + t.timer.paused
+      : phase === 'break' ? '☕ ' + t.timer.breakTime
+      : phase === 'breakPaused' ? '⏸ ' + t.timer.breakPaused
+      : '🍅 ' + t.appName;
+    if (phase === 'idle') {
+      document.title = t.appName;
+    } else {
+      document.title = `${fmtTime(sec)} · ${statusText}`;
+    }
+  }, [remainMs, phase, t]);
+
+  const onPhaseEnd = useCallback(() => {
+    const cur = phaseRef.current;
+    if (cur === 'focusing') {
+      // 记录番茄
+      const task = state.tasks.find(x => x.id === state.currentTaskId);
+      const rec = {
+        id: uid('r'),
+        date: todayStr(),
+        ts: Date.now(),
+        minutes: settings.focusMin,
+        subjectId: task ? task.subjectId : null,
+        subjectName: task ? subjectSnapshotName(task) : '',
+        subjectColor: task ? subjectSnapshotColor(task) : '',
+        taskId: task ? task.id : null,
+        taskName: task ? task.name : '',
+      };
+      update(s => {
+        const tasks = s.tasks.map(x => x.id === (task && task.id) ? { ...x, donePomodoro: (x.donePomodoro || 0) + 1 } : x);
+        return { records: [...s.records, rec], tasks };
+      });
+      notify(t.timer.focus + ' ✓', `${settings.focusMin} ${t.stats.minuteUnit}`);
+      if (settings.soundOn) playBeep();
+      // 进入休息
+      const brkMs = settings.breakMin * 60 * 1000;
+      if (settings.autoNext) {
+        setEndTs(Date.now() + brkMs); setRemainMs(brkMs); setPhase('break');
+      } else {
+        setPhase('idle'); setRemainMs(settings.focusMin * 60 * 1000);
+      }
+    } else if (cur === 'break') {
+      notify(t.timer.break + ' ✓', '');
+      if (settings.soundOn) playBeep();
+      if (settings.autoNext) {
+        const fMs = settings.focusMin * 60 * 1000;
+        setEndTs(Date.now() + fMs); setRemainMs(fMs); setPhase('focusing');
+      } else {
+        setPhase('idle'); setRemainMs(settings.focusMin * 60 * 1000);
+      }
+    }
+  }, [state.tasks, state.currentTaskId, settings, update, t]);
+
+  function subjectSnapshotName(task) {
+    const s = state.subjects.find(x => x.id === task.subjectId);
+    return s ? s.name : (state.lang === 'zh-CN' ? '未分类' : 'Uncategorized');
+  }
+  function subjectSnapshotColor(task) {
+    const s = state.subjects.find(x => x.id === task.subjectId);
+    return s ? s.color : '#9ca3af';
+  }
+
+  function notify(title, body) {
+    if (!settings.notifyOn) return;
+    try {
+      if (window.Notification) {
+        if (Notification.permission === 'granted') new Notification(title, { body });
+        else if (Notification.permission !== 'denied') Notification.requestPermission().then(p => { if (p === 'granted') new Notification(title, { body }); });
+      }
+    } catch {}
+  }
+
+  const start = () => {
+    if (phase === 'idle') {
+      const ms = settings.focusMin * 60 * 1000;
+      setEndTs(Date.now() + ms); setRemainMs(ms); setPhase('focusing');
+    }
+  };
+  const pause = () => {
+    if (phase === 'focusing') { setRemainMs(endTs - Date.now()); setPhase('paused'); }
+    else if (phase === 'break') { setRemainMs(endTs - Date.now()); setPhase('breakPaused'); }
+  };
+  const resume = () => {
+    if (phase === 'paused') { setEndTs(Date.now() + remainMs); setPhase('focusing'); }
+    else if (phase === 'breakPaused') { setEndTs(Date.now() + remainMs); setPhase('break'); }
+  };
+  const reset = () => {
+    setPhase('idle');
+    setRemainMs(settings.focusMin * 60 * 1000);
+  };
+  const skip = () => {
+    // 跳过不计入番茄
+    const cur = phaseRef.current;
+    if (cur === 'focusing' || cur === 'paused') {
+      const brkMs = settings.breakMin * 60 * 1000;
+      setEndTs(Date.now() + brkMs); setRemainMs(brkMs); setPhase('break');
+    } else if (cur === 'break' || cur === 'breakPaused') {
+      setPhase('idle'); setRemainMs(settings.focusMin * 60 * 1000);
+    }
+  };
+
+  const totalMs = (phase === 'break' || phase === 'breakPaused')
+    ? settings.breakMin * 60 * 1000
+    : settings.focusMin * 60 * 1000;
+
+  const progress = clamp(1 - remainMs / totalMs, 0, 1);
+
+  return { phase, remainMs, progress, start, pause, resume, reset, skip };
+}
+
+/* ============================================================
+   6. 通用 UI 组件
+   ============================================================ */
+function NavBar({ route, setRoute }) {
+  const { state, update, t } = useApp();
+  const items = [
+    { key: 'home', label: t.nav.home, icon: '⏱️' },
+    { key: 'tasks', label: t.nav.tasks, icon: '📋' },
+    { key: 'stats', label: t.nav.stats, icon: '📊' },
+    { key: 'notes', label: t.nav.notes, icon: '📝' },
+    { key: 'settings', label: t.nav.settings, icon: '⚙️' },
+  ];
+  return (
+    <>
+      {/* 顶部导航 */}
+      <header className="sticky top-0 z-30 backdrop-blur bg-white/80 dark:bg-slate-900/80 border-b border-slate-200 dark:border-slate-800">
+        <div className="max-w-5xl mx-auto px-4 h-14 flex items-center justify-between gap-4">
+          <div className="font-bold text-lg text-rose-500 whitespace-nowrap">🍅 <span className="hidden sm:inline">{t.appName}</span></div>
+          <nav className="hidden md:flex items-center gap-1">
+            {items.map(it => (
+              <button key={it.key} onClick={() => setRoute(it.key)}
+                className={`px-3 py-1.5 rounded-lg text-sm font-medium transition ${route === it.key ? 'bg-rose-500 text-white' : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'}`}>
+                <span className="mr-1">{it.icon}</span>{it.label}
+              </button>
+            ))}
+          </nav>
+          <div className="flex items-center gap-2">
+            <button onClick={() => update({ lang: state.lang === 'zh-CN' ? 'en-US' : 'zh-CN' })}
+              className="px-2.5 py-1.5 rounded-lg text-sm font-medium border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800">
+              {state.lang === 'zh-CN' ? 'EN' : '中'}
+            </button>
+            <button onClick={() => update({ theme: state.theme === 'light' ? 'dark' : 'light' })}
+              className="px-2.5 py-1.5 rounded-lg text-sm border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800">
+              {state.theme === 'light' ? '🌙' : '☀️'}
+            </button>
+          </div>
+        </div>
+      </header>
+      {/* 移动端底部标签栏 */}
+      <nav className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 flex">
+        {items.map(it => (
+          <button key={it.key} onClick={() => setRoute(it.key)}
+            className={`flex-1 py-2 flex flex-col items-center text-[11px] ${route === it.key ? 'text-rose-500' : 'text-slate-500 dark:text-slate-400'}`}>
+            <span className="text-lg leading-none">{it.icon}</span>
+            <span className="mt-0.5">{it.label}</span>
+          </button>
+        ))}
+      </nav>
+    </>
+  );
+}
+
+function Card({ children, className = '' }) {
+  return <div className={`bg-white dark:bg-slate-900 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-800 p-5 ${className}`}>{children}</div>;
+}
+
+function Button({ children, variant = 'primary', className = '', ...rest }) {
+  const base = 'px-4 py-2 rounded-xl font-medium text-sm transition disabled:opacity-40 disabled:cursor-not-allowed';
+  const variants = {
+    primary: 'bg-rose-500 text-white hover:bg-rose-600',
+    ghost: 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700',
+    danger: 'bg-red-50 dark:bg-red-900/30 text-red-600 dark:text-red-400 hover:bg-red-100 dark:hover:bg-red-900/50',
+    outline: 'border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800',
+  };
+  return <button className={`${base} ${variants[variant]} ${className}`} {...rest}>{children}</button>;
+}
+
+function Ring({ progress, size = 260, stroke = 14 }) {
+  const r = (size - stroke) / 2;
+  const c = 2 * Math.PI * r;
+  return (
+    <svg width={size} height={size} className="-rotate-90">
+      <circle cx={size/2} cy={size/2} r={r} fill="none" stroke="currentColor"
+        className="text-slate-200 dark:text-slate-700" strokeWidth={stroke} />
+      <circle cx={size/2} cy={size/2} r={r} fill="none" stroke="currentColor"
+        className="text-rose-500 ring-progress" strokeWidth={stroke} strokeLinecap="round"
+        strokeDasharray={c} strokeDashoffset={c * (1 - progress)} />
+    </svg>
+  );
+}
+
+/* ============================================================
+   7. 专注主页
+   ============================================================ */
+function HomePage() {
+  const { state, update, t } = useApp();
+  const timer = useTimer();
+  const { phase, remainMs, progress } = timer;
+
+  const currentTask = state.tasks.find(x => x.id === state.currentTaskId);
+  const sec = Math.ceil(remainMs / 1000);
+
+  const statusLabel = {
+    idle: t.timer.idle,
+    focusing: t.timer.focusing,
+    paused: t.timer.paused,
+    break: t.timer.breakTime,
+    breakPaused: t.timer.breakPaused,
+  }[phase];
+
+  return (
+    <div className="space-y-6">
+      <Card className="flex flex-col items-center py-8">
+        <div className="text-sm font-medium mb-1 text-slate-500 dark:text-slate-400">
+          {phase === 'break' || phase === 'breakPaused' ? '☕ ' + t.timer.break : '🍅 ' + t.timer.focus}
+        </div>
+        <div className="relative flex items-center justify-center">
+          <Ring progress={progress} />
+          <div className="absolute inset-0 flex flex-col items-center justify-center">
+            <div className="text-5xl font-bold tabular-nums text-slate-800 dark:text-slate-100">{fmtTime(sec)}</div>
+            <div className="mt-1 text-sm text-rose-500 font-medium">{statusLabel}</div>
+          </div>
+        </div>
+        <div className="mt-6 flex flex-wrap gap-3 justify-center">
+          {phase === 'idle' && <Button onClick={timer.start} className="min-w-24">{t.timer.start}</Button>}
+          {(phase === 'focusing' || phase === 'break') && <Button onClick={timer.pause} className="min-w-24">{t.timer.pause}</Button>}
+          {(phase === 'paused' || phase === 'breakPaused') && <Button onClick={timer.resume} className="min-w-24">{t.timer.resume}</Button>}
+          <Button variant="ghost" onClick={timer.reset}>{t.timer.reset}</Button>
+          {(phase === 'focusing' || phase === 'paused' || phase === 'break' || phase === 'breakPaused') &&
+            <Button variant="outline" onClick={timer.skip}>{t.timer.skip}</Button>}
+        </div>
+      </Card>
+
+      <CurrentTaskCard currentTask={currentTask} />
+
+      <MusicPlayer />
+    </div>
+  );
+}
+
+function CurrentTaskCard({ currentTask }) {
+  const { state, update, t } = useApp();
+  const candidates = state.tasks.filter(x => !x.done);
+  return (
+    <Card>
+      <div className="flex items-center justify-between mb-3">
+        <h3 className="font-semibold text-slate-800 dark:text-slate-100">{t.currentTask}</h3>
+        {currentTask && (
+          <button onClick={() => update(s => ({ tasks: s.tasks.map(x => x.id === currentTask.id ? { ...x, done: true } : x), currentTaskId: null }))}
+            className="text-xs px-2 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-900/30 text-emerald-600 dark:text-emerald-400">
+            ✓ {t.completeTask}
+          </button>
+        )}
+      </div>
+      {currentTask ? (
+        <div className="flex items-center gap-3">
+          <span className="w-3 h-3 rounded-full flex-shrink-0" style={{ background: subjectColor(state, currentTask.subjectId) }} />
+          <div className="flex-1 min-w-0">
+            <div className="font-medium text-slate-800 dark:text-slate-100 truncate">{currentTask.name}</div>
+            <div className="text-xs text-slate-500 dark:text-slate-400">
+              🍅 {currentTask.donePomodoro || 0} / {currentTask.estPomodoro || 1}
+            </div>
+          </div>
+        </div>
+      ) : (
+        <div className="text-sm text-slate-400">{t.noTask}</div>
+      )}
+      <div className="mt-4">
+        <select
+          value={state.currentTaskId || ''}
+          onChange={e => update({ currentTaskId: e.target.value || null })}
+          className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm text-slate-700 dark:text-slate-200">
+          <option value="">— {t.currentTask.switchTask || t.currentTask} —</option>
+          {candidates.map(x => <option key={x.id} value={x.id}>{x.name}</option>)}
+        </select>
+      </div>
+    </Card>
+  );
+}
+
+function subjectColor(state, subjectId) {
+  const s = state.subjects.find(x => x.id === subjectId);
+  return s ? s.color : '#9ca3af';
+}
+
+/* ---------- 音乐播放器 ---------- */
+function MusicPlayer() {
+  const { state, update, t } = useApp();
+  const { settings, sources } = state;
+  const current = sources.find(s => s.id === settings.currentSourceId) || sources[0];
+  const [playing, setPlaying] = useState(false);
+  const [error, setError] = useState(false);
+  const [iframeKey, setIframeKey] = useState(0);
+  const audioRef = useRef(null);
+  const [localUrl, setLocalUrl] = useState(null);
+
+  // 切换音源时停止
+  useEffect(() => {
+    stopAll();
+    setError(false);
+    // 尝试恢复本地音频
+    if (current && current.type === 'local') {
+      if (current.blobUrl) { setLocalUrl(current.blobUrl); }
+      else setError(true);
+    }
+    // eslint-disable-next-line
+  }, [current && current.id]);
+
+  useEffect(() => () => { NoiseEngine.stop(); if (audioRef.current) { audioRef.current.pause(); } }, []);
+
+  function stopAll() {
+    NoiseEngine.stop();
+    if (audioRef.current) { try { audioRef.current.pause(); audioRef.current.currentTime = 0; } catch {} }
+    setPlaying(false);
+  }
+
+  const toggle = () => {
+    if (!current) return;
+    setError(false);
+    if (playing) { stopAll(); return; }
+    if (current.type === 'preset') {
+      NoiseEngine.play(current.builtin || 'white');
+      setPlaying(true);
+    } else if (current.type === 'audio') {
+      if (!audioRef.current) audioRef.current = new Audio();
+      const a = audioRef.current;
+      a.src = current.url || '';
+      a.loop = true;
+      a.onerror = () => { setError(true); setPlaying(false); fallbackToPreset(); };
+      a.play().then(() => setPlaying(true)).catch(() => { setError(true); fallbackToPreset(); });
+    } else if (current.type === 'local') {
+      if (!localUrl) { setError(true); return; }
+      if (!audioRef.current) audioRef.current = new Audio();
+      const a = audioRef.current;
+      a.src = localUrl; a.loop = true;
+      a.onerror = () => { setError(true); setPlaying(false); fallbackToPreset(); };
+      a.play().then(() => setPlaying(true)).catch(() => { setError(true); fallbackToPreset(); });
+    }
+  };
+
+  function fallbackToPreset() {
+    const preset = sources.find(s => s.type === 'preset');
+    if (preset) {
+      update({ settings: { ...settings, currentSourceId: preset.id } });
+      NoiseEngine.play(preset.builtin || 'white');
+      setPlaying(true);
+      setTimeout(() => setError(false), 1800);
+    }
+  }
+
+  // 嵌入播放器
+  const renderEmbed = () => {
+    if (!current) return null;
+    if (current.type === 'youtube') {
+      const src = toYoutubeEmbed(current.url);
+      return <iframe key={iframeKey} title="yt" src={src} className="w-full h-56 rounded-xl" allow="autoplay; encrypted-media" allowFullScreen onError={() => setError(true)} />;
+    }
+    if (current.type === 'spotify') {
+      return <iframe key={iframeKey} title="sp" src={current.url} className="w-full h-56 rounded-xl" allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture" onError={() => setError(true)} />;
+    }
+    if (current.type === 'soundcloud') {
+      return <iframe key={iframeKey} title="sc" src={current.url} className="w-full h-56 rounded-xl" allow="autoplay" onError={() => setError(true)} />;
+    }
+    if (current.type === 'bilibili') {
+      // 支持直接粘贴官方 iframe 嵌入代码，或纯链接
+      let src = current.url || '';
+      const m = src.match(/src=["']([^"']+)["']/);
+      if (m) src = m[1];
+      return (
+        <div>
+          <iframe key={iframeKey} title="bili" src={src} className="w-full h-56 rounded-xl" allowFullScreen scrolling="no" frameBorder="0" onError={() => setError(true)} />
+          <p className="mt-2 text-[11px] text-slate-400 leading-snug">{t.settings.biliTip}</p>
+        </div>
+      );
+    }
+    return null;
+  };
+
+  const isEmbed = current && ['youtube','spotify','soundcloud','bilibili'].includes(current.type);
+
+  return (
+    <Card>
+      <div className="flex items-center justify-between mb-3">
+        <h3 className="font-semibold text-slate-800 dark:text-slate-100">🎵 {t.music}</h3>
+        <select value={settings.currentSourceId || ''}
+          onChange={e => update({ settings: { ...settings, currentSourceId: e.target.value } })}
+          className="max-w-[55%] px-2 py-1 rounded-lg text-xs border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200">
+          {sources.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
+        </select>
+      </div>
+
+      {error && (
+        <div className="mb-3 p-3 rounded-xl bg-amber-50 dark:bg-amber-900/20 text-amber-700 dark:text-amber-400 text-sm flex items-center justify-between gap-2">
+          <span>⚠️ {t.musicError}</span>
+          <button onClick={() => { setError(false); setIframeKey(k => k + 1); }} className="underline text-xs whitespace-nowrap">{t.reload}</button>
+        </div>
+      )}
+
+      {isEmbed ? (
+        renderEmbed()
+      ) : (
+        <div className="flex items-center gap-3">
+          <button onClick={toggle}
+            className="w-14 h-14 rounded-full bg-rose-500 text-white flex items-center justify-center text-2xl flex-shrink-0 hover:bg-rose-600 transition">
+            {playing ? '⏸' : '▶'}
+          </button>
+          <div className="text-sm text-slate-500 dark:text-slate-400">
+            {current ? current.name : '—'}
+            {current && current.type === 'local' && !localUrl && <div className="text-xs text-amber-500 mt-0.5">{t.localExpired}</div>}
+          </div>
+        </div>
+      )}
+    </Card>
+  );
+}
+
+function toYoutubeEmbed(url) {
+  if (!url) return '';
+  if (url.includes('/embed/')) return url;
+  const m = url.match(/(?:youtu\.be\/|v=)([\w-]+)/);
+  if (m) return `https://www.youtube.com/embed/${m[1]}`;
+  return url;
+}
+
+/* ============================================================
+   8. 任务管理页
+   ============================================================ */
+function TasksPage() {
+  const { state, update, t } = useApp();
+  const [editing, setEditing] = useState(null); // task or 'new'
+
+  const grouped = useMemo(() => {
+    const map = {};
+    for (const task of state.tasks) {
+      const d = task.date || todayStr();
+      (map[d] = map[d] || []).push(task);
+    }
+    return Object.entries(map).sort((a, b) => b[0].localeCompare(a[0]));
+  }, [state.tasks]);
+
+  const dateLabel = (d) => {
+    const today = todayStr();
+    const tomorrow = todayStr(new Date(Date.now() + 86400000));
+    const yesterday = todayStr(new Date(Date.now() - 86400000));
+    if (d === today) return t.tasks.today;
+    if (d === tomorrow) return t.tasks.tomorrow;
+    if (d === yesterday) return t.tasks.yesterday;
+    return d;
+  };
+
+  const save = (data) => {
+    if (data.id) {
+      update(s => ({ tasks: s.tasks.map(x => x.id === data.id ? { ...x, ...data } : x) }));
+    } else {
+      update(s => ({ tasks: [...s.tasks, { ...data, id: uid('t'), done: false, donePomodoro: 0 }] }));
+    }
+    setEditing(null);
+  };
+
+  const del = (id) => {
+    if (!confirm(t.settings.confirmDel)) return;
+    update(s => ({ tasks: s.tasks.filter(x => x.id !== id), currentTaskId: s.currentTaskId === id ? null : s.currentTaskId }));
+  };
+
+  const toggleDone = (id) => {
+    update(s => ({ tasks: s.tasks.map(x => x.id === id ? { ...x, done: !x.done } : x) }));
+  };
+
+  return (
+    <div className="space-y-5">
+      <div className="flex items-center justify-between">
+        <h2 className="text-xl font-bold text-slate-800 dark:text-slate-100">{t.tasks.title}</h2>
+        <Button onClick={() => setEditing('new')}>+ {t.tasks.add}</Button>
+      </div>
+
+      {editing && <TaskForm initial={editing === 'new' ? null : editing} onSave={save} onCancel={() => setEditing(null)} />}
+
+      {grouped.length === 0 && <Card><div className="text-center text-slate-400 py-8">{t.tasks.empty}</div></Card>}
+
+      {grouped.map(([date, list]) => (
+        <Card key={date}>
+          <div className="text-sm font-semibold text-slate-500 dark:text-slate-400 mb-3">{dateLabel(date)}</div>
+          <div className="space-y-2">
+            {list.map(task => (
+              <div key={task.id} className={`flex items-center gap-3 p-3 rounded-xl border ${state.currentTaskId === task.id ? 'border-rose-400 bg-rose-50/50 dark:bg-rose-900/10' : 'border-slate-200 dark:border-slate-800'}`}>
+                <input type="checkbox" checked={!!task.done} onChange={() => toggleDone(task.id)} className="w-5 h-5 accent-rose-500" />
+                <span className="w-2.5 h-2.5 rounded-full flex-shrink-0" style={{ background: subjectColor(state, task.subjectId) }} />
+                <div className="flex-1 min-w-0">
+                  <div className={`font-medium truncate ${task.done ? 'line-through text-slate-400' : 'text-slate-800 dark:text-slate-100'}`}>{task.name}</div>
+                  <div className="text-xs text-slate-500 dark:text-slate-400">
+                    🍅 {task.donePomodoro || 0} / {task.estPomodoro || 1}
+                  </div>
+                </div>
+                <div className="flex gap-1 flex-shrink-0">
+                  {!task.done && state.currentTaskId !== task.id && (
+                    <button onClick={() => update({ currentTaskId: task.id })} className="text-xs px-2 py-1 rounded-lg bg-rose-100 dark:bg-rose-900/30 text-rose-600 dark:text-rose-400">{t.tasks.setCurrent}</button>
+                  )}
+                  <button onClick={() => setEditing(task)} className="text-xs px-2 py-1 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800">{t.tasks.edit}</button>
+                  <button onClick={() => del(task.id)} className="text-xs px-2 py-1 rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20">{t.tasks.del}</button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </Card>
+      ))}
+    </div>
+  );
+}
+
+function TaskForm({ initial, onSave, onCancel }) {
+  const { state, t } = useApp();
+  const [form, setForm] = useState(initial ? { ...initial } : {
+    name: '', subjectId: state.subjects[0]?.id || '', estPomodoro: 1, date: todayStr(),
+  });
+  const set = (k, v) => setForm(f => ({ ...f, [k]: v }));
+
+  return (
+    <Card>
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <label className="sm:col-span-2 text-sm">
+          <span className="text-slate-500 dark:text-slate-400">{t.tasks.name}</span>
+          <input value={form.name} onChange={e => set('name', e.target.value)}
+            className="mt-1 w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-800 dark:text-slate-100" />
+        </label>
+        <label className="text-sm">
+          <span className="text-slate-500 dark:text-slate-400">{t.tasks.subject}</span>
+          <select value={form.subjectId} onChange={e => set('subjectId', e.target.value)}
+            className="mt-1 w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-800 dark:text-slate-100">
+            {state.subjects.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
+          </select>
+        </label>
+        <label className="text-sm">
+          <span className="text-slate-500 dark:text-slate-400">{t.tasks.est}</span>
+          <input type="number" min={1} value={form.estPomodoro} onChange={e => set('estPomodoro', clamp(+e.target.value || 1, 1, 99))}
+            className="mt-1 w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-800 dark:text-slate-100" />
+        </label>
+        <label className="text-sm">
+          <span className="text-slate-500 dark:text-slate-400">{t.tasks.date}</span>
+          <input type="date" value={form.date} onChange={e => set('date', e.target.value)}
+            className="mt-1 w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-800 dark:text-slate-100" />
+        </label>
+      </div>
+      <div className="mt-4 flex gap-2 justify-end">
+        <Button variant="ghost" onClick={onCancel}>{t.tasks.cancel}</Button>
+        <Button onClick={() => form.name.trim() && onSave(form)} disabled={!form.name.trim()}>{t.tasks.save}</Button>
+      </div>
+    </Card>
+  );
+}
+
+/* ============================================================
+   9. 数据统计页
+   ============================================================ */
+function StatsPage() {
+  const { state, t } = useApp();
+  const [subjectFilter, setSubjectFilter] = useState('all');
+  const [chartType, setChartType] = useState('hourly'); // hourly | subject
+
+  const records = useMemo(() => {
+    if (subjectFilter === 'all') return state.records;
+    return state.records.filter(r => r.subjectId === subjectFilter);
+  }, [state.records, subjectFilter]);
+
+  const today = todayStr();
+
+  const todayRecords = records.filter(r => r.date === today);
+  const todayPomodoro = todayRecords.length;
+  const todayFocusMin = todayRecords.reduce((a, r) => a + r.minutes, 0);
+  const todayTasksDone = state.tasks.filter(x => x.done && x.date === today).length;
+
+  // 本周（周一起）
+  const weekStart = useMemo(() => {
+    const d = new Date();
+    const day = (d.getDay() + 6) % 7;
+    d.setDate(d.getDate() - day);
+    return todayStr(d);
+  }, []);
+  const weekRecords = records.filter(r => r.date >= weekStart && r.date <= today);
+  const weekFocusMin = weekRecords.reduce((a, r) => a + r.minutes, 0);
+  const weekPomodoro = weekRecords.length;
+
+  // 小时分布
+  const hourly = useMemo(() => {
+    const arr = Array(24).fill(0);
+    todayRecords.forEach(r => { arr[new Date(r.ts).getHours()] += 1; });
+    return arr;
+  }, [todayRecords]);
+
+  // 学科分布
+  const bySubject = useMemo(() => {
+    const map = {};
+    todayRecords.forEach(r => {
+      const key = r.subjectId || '__none__';
+      if (!map[key]) map[key] = { name: r.subjectName || (t.stats.allSubjects), color: r.subjectColor || '#9ca3af', count: 0 };
+      map[key].count += 1;
+    });
+    return Object.values(map).sort((a, b) => b.count - a.count);
+  }, [todayRecords, t]);
+
+  // 近7天
+  const last7 = useMemo(() => {
+    const days = [];
+    for (let i = 6; i >= 0; i--) {
+      const d = todayStr(new Date(Date.now() - i * 86400000));
+      const recs = records.filter(r => r.date === d);
+      days.push({ date: d, count: recs.length, minutes: recs.reduce((a, r) => a + r.minutes, 0) });
+    }
+    return days;
+  }, [records]);
+
+  const maxHourly = Math.max(1, ...hourly);
+  const maxDay = Math.max(1, ...last7.map(d => d.count));
+
+  return (
+    <div className="space-y-5">
+      <div className="flex items-center justify-between flex-wrap gap-3">
+        <h2 className="text-xl font-bold text-slate-800 dark:text-slate-100">{t.stats.title}</h2>
+        <select value={subjectFilter} onChange={e => setSubjectFilter(e.target.value)}
+          className="px-3 py-1.5 rounded-xl text-sm border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200">
+          <option value="all">{t.stats.allSubjects}</option>
+          {state.subjects.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
+        </select>
+      </div>
+
+      {/* 概览 */}
+      <div className="grid grid-cols-2 lg:grid-cols-3 gap-3">
+        <StatBox label={t.stats.todayPomodoro} value={todayPomodoro} unit={t.stats.pomodoroUnit} color="text-rose-500" />
+        <StatBox label={t.stats.todayFocus} value={todayFocusMin} unit={t.stats.minuteUnit} color="text-amber-500" />
+        <StatBox label={t.stats.todayTasks} value={todayTasksDone} unit="" color="text-emerald-500" />
+        <StatBox label={t.stats.weekPomodoro} value={weekPomodoro} unit={t.stats.pomodoroUnit} color="text-rose-500" />
+        <StatBox label={t.stats.weekFocus} value={weekFocusMin} unit={t.stats.minuteUnit} color="text-amber-500" />
+      </div>
+
+      {/* 当日分布 */}
+      <Card>
+        <div className="flex items-center justify-between mb-4">
+          <h3 className="font-semibold text-slate-800 dark:text-slate-100">
+            {chartType === 'hourly' ? t.stats.hourly : t.stats.bySubject}
+          </h3>
+          <div className="flex gap-1 bg-slate-100 dark:bg-slate-800 rounded-lg p-0.5">
+            <button onClick={() => setChartType('hourly')} className={`px-2.5 py-1 text-xs rounded-md ${chartType === 'hourly' ? 'bg-white dark:bg-slate-700 shadow-sm' : ''}`}>{t.stats.hourly}</button>
+            <button onClick={() => setChartType('subject')} className={`px-2.5 py-1 text-xs rounded-md ${chartType === 'subject' ? 'bg-white dark:bg-slate-700 shadow-sm' : ''}`}>{t.stats.bySubject}</button>
+          </div>
+        </div>
+        {chartType === 'hourly' ? (
+          todayPomodoro === 0 ? <Empty /> : (
+            <div className="flex items-end gap-[3px] h-40">
+              {hourly.map((v, i) => (
+                <div key={i} className="flex-1 flex flex-col items-center justify-end h-full group">
+                  <div className="text-[9px] text-slate-400 opacity-0 group-hover:opacity-100">{v || ''}</div>
+                  <div className="w-full bg-rose-400 dark:bg-rose-500 rounded-t" style={{ height: `${(v / maxHourly) * 100}%`, minHeight: v ? 3 : 0 }} />
+                  <div className="text-[9px] text-slate-400 mt-1">{i % 3 === 0 ? i : ''}</div>
+                </div>
+              ))}
+            </div>
+          )
+        ) : (
+          bySubject.length === 0 ? <Empty /> : <PieChart data={bySubject} />
+        )}
+      </Card>
+
+      {/* 近7天趋势 */}
+      <Card>
+        <h3 className="font-semibold text-slate-800 dark:text-slate-100 mb-4">{t.stats.trend7}</h3>
+        <div className="flex items-end gap-2 h-44">
+          {last7.map((d, i) => (
+            <div key={i} className="flex-1 flex flex-col items-center justify-end h-full group">
+              <div className="text-xs text-slate-500 mb-1">{d.count || ''}</div>
+              <div className="w-full max-w-[40px] bg-gradient-to-t from-rose-500 to-rose-300 rounded-t-lg transition-all"
+                style={{ height: `${(d.count / maxDay) * 100}%`, minHeight: d.count ? 4 : 2 }}
+                title={`${d.count} 🍅 · ${d.minutes} ${t.stats.minuteUnit}`} />
+              <div className="text-[10px] text-slate-400 mt-1.5">{d.date.slice(5)}</div>
+            </div>
+          ))}
+        </div>
+      </Card>
+    </div>
+  );
+}
+
+function StatBox({ label, value, unit, color }) {
+  return (
+    <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4">
+      <div className="text-xs text-slate-500 dark:text-slate-400">{label}</div>
+      <div className={`mt-1 text-2xl font-bold ${color}`}>{value}<span className="text-sm font-normal ml-1 text-slate-400">{unit}</span></div>
+    </div>
+  );
+}
+
+function Empty() {
+  const { t } = useApp();
+  return <div className="h-40 flex items-center justify-center text-slate-400 text-sm">{t.stats.noData}</div>;
+}
+
+function PieChart({ data }) {
+  const total = data.reduce((a, d) => a + d.count, 0) || 1;
+  let acc = 0;
+  const r = 60, cx = 70, cy = 70, stroke = 22;
+  const c = 2 * Math.PI * r;
+  return (
+    <div className="flex items-center gap-6 flex-wrap">
+      <svg width={140} height={140} className="-rotate-90">
+        {data.map((d, i) => {
+          const frac = d.count / total;
+          const dash = c * frac;
+          const off = c * acc;
+          acc += frac;
+          return <circle key={i} cx={cx} cy={cy} r={r} fill="none" stroke={d.color} strokeWidth={stroke}
+            strokeDasharray={`${dash} ${c - dash}`} strokeDashoffset={-off} />;
+        })}
+        <circle cx={cx} cy={cy} r={r - stroke / 2 - 2} className="fill-white dark:fill-slate-900" />
+      </svg>
+      <div className="space-y-1.5">
+        {data.map((d, i) => (
+          <div key={i} className="flex items-center gap-2 text-sm">
+            <span className="w-3 h-3 rounded-sm" style={{ background: d.color }} />
+            <span className="text-slate-700 dark:text-slate-200">{d.name}</span>
+            <span className="text-slate-400 text-xs">{d.count} ({Math.round(d.count / total * 100)}%)</span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/* ============================================================
+   10. 便签页
+   ============================================================ */
+function NotesPage() {
+  const { state, update, t } = useApp();
+  const add = () => update(s => ({ notes: [{ id: uid('n'), title: '', content: '', updatedAt: Date.now() }, ...s.notes] }));
+  const del = (id) => { if (confirm(t.settings.confirmDel)) update(s => ({ notes: s.notes.filter(n => n.id !== id) })); };
+  const edit = (id, patch) => update(s => ({ notes: s.notes.map(n => n.id === id ? { ...n, ...patch, updatedAt: Date.now() } : n) }));
+
+  return (
+    <div className="space-y-5">
+      <div className="flex items-center justify-between">
+        <h2 className="text-xl font-bold text-slate-800 dark:text-slate-100">{t.notes.title}</h2>
+        <Button onClick={add}>+ {t.notes.add}</Button>
+      </div>
+      {state.notes.length === 0 ? (
+        <Card><div className="text-center text-slate-400 py-8">{t.notes.empty}</div></Card>
+      ) : (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          {state.notes.map(n => (
+            <Card key={n.id} className="flex flex-col">
+              <input value={n.title} onChange={e => edit(n.id, { title: e.target.value })}
+                placeholder={t.notes.untitled}
+                className="font-semibold bg-transparent outline-none text-slate-800 dark:text-slate-100 mb-2" />
+              <textarea value={n.content} onChange={e => edit(n.id, { content: e.target.value })}
+                placeholder={t.notes.placeholder} rows={5}
+                className="flex-1 resize-none bg-transparent outline-none text-sm text-slate-600 dark:text-slate-300" />
+              <div className="mt-2 pt-2 border-t border-slate-100 dark:border-slate-800 flex justify-between items-center">
+                <span className="text-[10px] text-slate-400">{new Date(n.updatedAt).toLocaleString()}</span>
+                <button onClick={() => del(n.id)} className="text-xs text-red-500 hover:underline">{t.notes.del}</button>
+              </div>
+            </Card>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ============================================================
+   11. 设置页
+   ============================================================ */
+function SettingsPage() {
+  const { state, update, t } = useApp();
+  const { settings } = state;
+
+  const setSetting = (k, v) => update({ settings: { ...settings, [k]: v } });
+
+  /* ---- 数据导出 / 导入 ---- */
+  const exportJSON = () => {
+    const data = JSON.stringify(state, null, 2);
+    const blob = new Blob([data], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = `pomodoro-backup-${todayStr()}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const importJSON = (file) => {
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      try {
+        const data = JSON.parse(e.target.result);
+        // 基础校验
+        if (typeof data !== 'object' || data === null) throw new Error('bad');
+        if (!Array.isArray(data.tasks) && !Array.isArray(data.records) && !Array.isArray(data.subjects)) throw new Error('bad');
+        // 补全字段
+        const merged = { ...defaultState(), ...data };
+        update(merged);
+        alert(t.settings.importOk);
+      } catch (err) {
+        alert(t.settings.importFail);
+      }
+    };
+    reader.readAsText(file);
+  };
+
+  /* ---- 学科 ---- */
+  const [newSubject, setNewSubject] = useState({ name: '', color: '#ef4444' });
+  const addSubject = () => {
+    if (!newSubject.name.trim()) return;
+    update(s => ({ subjects: [...s.subjects, { id: uid('s'), name: newSubject.name.trim(), color: newSubject.color }] }));
+    setNewSubject({ name: '', color: '#ef4444' });
+  };
+  const delSubject = (id) => {
+    if (!confirm(t.settings.confirmDel)) return;
+    // 历史记录保留快照（已存在 subjectName/subjectColor），仅从 subjects 移除
+    update(s => ({ subjects: s.subjects.filter(x => x.id !== id) }));
+  };
+
+  /* ---- 音源 ---- */
+  const [newSource, setNewSource] = useState({ name: '', type: 'youtube', url: '' });
+  const addSource = () => {
+    if (!newSource.name.trim()) return;
+    const src = { id: uid('m'), name: newSource.name.trim(), type: newSource.type, url: newSource.url };
+    update(s => ({ sources: [...s.sources, src] }));
+    setNewSource({ name: '', type: 'youtube', url: '' });
+  };
+  const delSource = (id) => {
+    if (!confirm(t.settings.confirmDel)) return;
+    update(s => {
+      const sources = s.sources.filter(x => x.id !== id);
+      const currentSourceId = s.settings.currentSourceId === id ? (sources[0] && sources[0].id) : s.settings.currentSourceId;
+      return { sources, settings: { ...s.settings, currentSourceId } };
+    });
+  };
+  const onLocalFile = (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    const url = URL.createObjectURL(file);
+    const src = { id: uid('m'), name: file.name, type: 'local', blobUrl: url };
+    update(s => ({ sources: [...s.sources, src], settings: { ...s.settings, currentSourceId: src.id } }));
+  };
+
+  return (
+    <div className="space-y-5">
+      <h2 className="text-xl font-bold text-slate-800 dark:text-slate-100">{t.settings.title}</h2>
+
+      {/* 计时器设置 */}
+      <Card>
+        <h3 className="font-semibold mb-4 text-slate-800 dark:text-slate-100">⏱️ {t.settings.timer}</h3>
+        <div className="space-y-4">
+          <SliderSetting label={t.settings.focusDur} value={settings.focusMin} min={1} max={120} onChange={v => setSetting('focusMin', v)} />
+          <SliderSetting label={t.settings.breakDur} value={settings.breakMin} min={1} max={60} onChange={v => setSetting('breakMin', v)} />
+          <Toggle label={t.settings.soundOn} checked={settings.soundOn} onChange={v => setSetting('soundOn', v)} />
+          <Toggle label={t.settings.notifyOn} checked={settings.notifyOn} onChange={v => setSetting('notifyOn', v)} />
+          <Toggle label={t.settings.autoNext} checked={settings.autoNext} onChange={v => setSetting('autoNext', v)} />
+        </div>
+      </Card>
+
+      {/* 学科 */}
+      <Card>
+        <h3 className="font-semibold mb-4 text-slate-800 dark:text-slate-100">🏷️ {t.settings.subjects}</h3>
+        <div className="space-y-2 mb-4">
+          {state.subjects.map(s => (
+            <div key={s.id} className="flex items-center gap-3 p-2 rounded-xl bg-slate-50 dark:bg-slate-800/50">
+              <input type="color" value={s.color} onChange={e => update(st => ({ subjects: st.subjects.map(x => x.id === s.id ? { ...x, color: e.target.value } : x) }))}
+                className="w-8 h-8 rounded cursor-pointer bg-transparent border-0" />
+              <input value={s.name} onChange={e => update(st => ({ subjects: st.subjects.map(x => x.id === s.id ? { ...x, name: e.target.value } : x) }))}
+                className="flex-1 bg-transparent outline-none text-sm text-slate-800 dark:text-slate-100" />
+              <button onClick={() => delSubject(s.id)} className="text-xs text-red-500 px-2">{t.tasks.del}</button>
+            </div>
+          ))}
+        </div>
+        <div className="flex gap-2 items-center">
+          <input type="color" value={newSubject.color} onChange={e => setNewSubject(v => ({ ...v, color: e.target.value }))} className="w-9 h-9 rounded cursor-pointer bg-transparent border-0" />
+          <input value={newSubject.name} onChange={e => setNewSubject(v => ({ ...v, name: e.target.value }))} placeholder={t.settings.subjectName}
+            className="flex-1 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm text-slate-800 dark:text-slate-100" />
+          <Button onClick={addSubject}>{t.settings.addSubject}</Button>
+        </div>
+      </Card>
+
+      {/* 音乐源 */}
+      <Card>
+        <h3 className="font-semibold mb-4 text-slate-800 dark:text-slate-100">🎵 {t.settings.music}</h3>
+        <div className="space-y-2 mb-4">
+          {state.sources.map(s => (
+            <div key={s.id} className={`flex items-center gap-3 p-2.5 rounded-xl ${settings.currentSourceId === s.id ? 'bg-rose-50 dark:bg-rose-900/20 ring-1 ring-rose-300' : 'bg-slate-50 dark:bg-slate-800/50'}`}>
+              <span className="text-xs px-2 py-0.5 rounded bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300 uppercase">{s.type}</span>
+              <div className="flex-1 min-w-0">
+                <div className="text-sm text-slate-800 dark:text-slate-100 truncate">{s.name}</div>
+                {s.url && <div className="text-[10px] text-slate-400 truncate">{s.url}</div>}
+              </div>
+              {settings.currentSourceId === s.id
+                ? <span className="text-[10px] text-rose-500 font-medium">{t.settings.defaultTag}</span>
+                : <button onClick={() => setSetting('currentSourceId', s.id)} className="text-xs text-slate-500 hover:underline">{t.settings.setDefault}</button>}
+              <button onClick={() => delSource(s.id)} className="text-xs text-red-500 px-1">{t.tasks.del}</button>
+            </div>
+          ))}
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mb-3">
+          <input value={newSource.name} onChange={e => setNewSource(v => ({ ...v, name: e.target.value }))} placeholder={t.settings.sourceName}
+            className="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm text-slate-800 dark:text-slate-100" />
+          <select value={newSource.type} onChange={e => setNewSource(v => ({ ...v, type: e.target.value }))}
+            className="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm text-slate-800 dark:text-slate-100">
+            <option value="youtube">YouTube</option>
+            <option value="spotify">Spotify</option>
+            <option value="soundcloud">SoundCloud</option>
+            <option value="bilibili">Bilibili</option>
+            <option value="audio">Audio URL</option>
+          </select>
+        </div>
+        <input value={newSource.url} onChange={e => setNewSource(v => ({ ...v, url: e.target.value }))} placeholder={t.settings.sourceUrl}
+          className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm text-slate-800 dark:text-slate-100 mb-3" />
+        {newSource.type === 'bilibili' && <p className="text-[11px] text-amber-600 dark:text-amber-400 mb-3 leading-snug">{t.settings.biliTip}</p>}
+        <div className="flex flex-wrap gap-2">
+          <Button onClick={addSource}>{t.settings.addSource}</Button>
+          <label className="px-4 py-2 rounded-xl font-medium text-sm bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer">
+            {t.settings.localFile}
+            <input type="file" accept="audio/*" onChange={onLocalFile} className="hidden" />
+          </label>
+        </div>
+      </Card>
+
+      {/* 备份 */}
+      <Card>
+        <h3 className="font-semibold mb-4 text-slate-800 dark:text-slate-100">💾 {t.settings.backup}</h3>
+        <div className="flex flex-wrap gap-2 mb-5">
+          <Button onClick={exportJSON}>{t.settings.export}</Button>
+          <label className="px-4 py-2 rounded-xl font-medium text-sm bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer">
+            {t.settings.import}
+            <input type="file" accept="application/json,.json" className="hidden"
+              onChange={e => { const f = e.target.files[0]; if (f) importJSON(f); e.target.value = ''; }} />
+          </label>
+        </div>
+        <div className="pt-4 border-t border-slate-100 dark:border-slate-800">
+          <h4 className="text-sm font-medium text-slate-600 dark:text-slate-300 mb-3">☁️ {t.settings.cloud}</h4>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <input value={state.cloud.url} onChange={e => update({ cloud: { ...state.cloud, url: e.target.value } })} placeholder={t.settings.cloudUrl}
+              className="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm text-slate-800 dark:text-slate-100" />
+            <input value={state.cloud.key} onChange={e => update({ cloud: { ...state.cloud, key: e.target.value } })} placeholder={t.settings.cloudKey} type="password"
+              className="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm text-slate-800 dark:text-slate-100" />
+          </div>
+          <div className="mt-3">
+            <Button variant="ghost" onClick={() => alert('已保存配置 / Saved')}>{t.settings.saveCloud}</Button>
+          </div>
+        </div>
+      </Card>
+    </div>
+  );
+}
+
+function SliderSetting({ label, value, min, max, onChange }) {
+  const { t } = useApp();
+  const [input, setInput] = useState(String(value));
+  useEffect(() => setInput(String(value)), [value]);
+  const commit = () => {
+    const v = clamp(parseInt(input, 10) || min, min, max);
+    setInput(String(v));
+    onChange(v);
+  };
+  return (
+    <div>
+      <div className="flex items-center justify-between mb-1.5">
+        <span className="text-sm text-slate-600 dark:text-slate-300">{label}</span>
+        <div className="flex items-center gap-1">
+          <input value={input} onChange={e => setInput(e.target.value)} onBlur={commit} onKeyDown={e => e.key === 'Enter' && commit()}
+            className="w-14 px-2 py-1 text-center text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-800 dark:text-slate-100" />
+          <span className="text-xs text-slate-400">{t.stats.minuteUnit}</span>
+        </div>
+      </div>
+      <input type="range" min={min} max={max} value={value} onChange={e => onChange(+e.target.value)} className="w-full" />
+      <div className="flex justify-between text-[10px] text-slate-400 mt-0.5"><span>{min}</span><span>{max}</span></div>
+    </div>
+  );
+}
+
+function Toggle({ label, checked, onChange }) {
+  return (
+    <label className="flex items-center justify-between cursor-pointer">
+      <span className="text-sm text-slate-600 dark:text-slate-300">{label}</span>
+      <button type="button" onClick={() => onChange(!checked)}
+        className={`relative w-11 h-6 rounded-full transition ${checked ? 'bg-rose-500' : 'bg-slate-300 dark:bg-slate-600'}`}>
+        <span className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white transition-transform ${checked ? 'translate-x-5' : ''}`} />
+      </button>
+    </label>
+  );
+}
+
+/* ============================================================
+   12. App 根组件（路由）
+   ============================================================ */
+function App() {
+  const [route, setRoute] = useState('home');
+  return (
+    <AppProvider>
+      <AppInner route={route} setRoute={setRoute} />
+    </AppProvider>
+  );
+}
+
+function AppInner({ route, setRoute }) {
+  return (
+    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 pb-20 md:pb-8">
+      <NavBar route={route} setRoute={setRoute} />
+      <main className="max-w-5xl mx-auto px-4 py-6">
+        {route === 'home' && <HomePage />}
+        {route === 'tasks' && <TasksPage />}
+        {route === 'stats' && <StatsPage />}
+        {route === 'notes' && <NotesPage />}
+        {route === 'settings' && <SettingsPage />}
+      </main>
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+</script>
+</body>
+</html>

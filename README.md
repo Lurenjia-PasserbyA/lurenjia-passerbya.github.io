@@ -11,10 +11,17 @@
 ├── index.html          主页（纯静态，无构建步骤）
 ├── 404.html            404 页
 ├── .nojekyll           关闭 GitHub Pages 的 Jekyll 处理
-└── assets/
-    ├── style.css       全部样式（CSS 变量 + 自动深浅色）
-    └── favicon.svg     SVG 图标
+├── assets/
+│   ├── style.css         全部样式（CSS 变量 + 自动深浅色）
+│   └── favicon.svg         SVG 图标
+├── projects/           项目详情页（command-manager / tomato_clock；powerful-fire.html 仅为跳转旧链接）
+└── powerful-fire/      Powerful Fire 网页版构建产物（自动部署，勿手动编辑）
 ```
+
+`powerful-fire/` 由主仓库 `Lurenjia-PasserbyA/powerful-fire` 的
+`.github/workflows/deploy-pages.yml` 在每次推送到 `main` 时用
+`vite build --base=/powerful-fire/` 构建并覆盖同步到这里，在线地址
+<https://lurenjia-passerbya.github.io/powerful-fire/>。
 
 无第三方依赖、无 CDN、无构建步骤 —— 改完直接推送即可。
 
